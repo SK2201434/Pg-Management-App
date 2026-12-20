@@ -17,10 +17,16 @@ import {
   MAX_ROOMS,
   ROOM_NUMBER_MAX,
   floorLabel,
+  isBedsStepError,
   newRoom,
   renumberAutoRooms,
+  withConfiguredRate,
   type RoomDraft,
 } from '@/features/properties/propertySetup';
+
+// Sharing and rent problems belong to the Beds & rent step, so only room-number errors show here.
+const roomNumberError = (message: string | undefined) =>
+  message !== undefined && !isBedsStepError(message) ? message : undefined;
 
 // Building structure: optional floors and the rooms on them. Beds and rent come in the next step.
 export function RoomsStep({ form, update, errors }: StepProps) {
@@ -92,11 +98,11 @@ export function RoomsStep({ form, update, errors }: StepProps) {
                     onChangeText={(roomNumber) => patchRoom(room.key, { roomNumber, numberAuto: false })}
                     maxLength={ROOM_NUMBER_MAX}
                     autoCapitalize="characters"
-                    error={errors.rooms[room.key]}
+                    error={roomNumberError(errors.rooms[room.key])}
                   />
                 </View>
                 <View style={styles.roomActions}>
-                  <Chip label="AC" selected={room.ac} onPress={() => patchRoom(room.key, { ac: !room.ac })} />
+                  <Chip label="AC" selected={room.ac} onPress={() => patchRoom(room.key, withConfiguredRate({ ...room, ac: !room.ac }, form.sharingRates))} />
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Remove room ${room.roomNumber}`}

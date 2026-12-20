@@ -1,4 +1,4 @@
-import { buildRentReminder, monthName, nextDueMs, nextReminderOpensMs, reminderDocId, withMessage } from '@/features/rent/reminderModel';
+import { buildRentReminder, coveredUntilMs, monthName, nextDueMs, nextReminderOpensMs, reminderDocId, withMessage } from '@/features/rent/reminderModel';
 import type { LedgerRow } from '@/features/rent/rentModel';
 
 const DAY = 86_400_000;
@@ -54,8 +54,10 @@ describe('rent reminder', () => {
     const at = (m: number, d: number) => new Date(2026, m, d, 12).getTime();
     const build = (nowMs: number, rows: LedgerRow[] = []) => buildRentReminder({ tenantName: 'Asha Rao', propertyName: 'P', rows, nowMs, schedule });
 
-    it('first pays a month after moving in', () => {
-      expect(new Date(nextDueMs(MOVE_IN, at(9, 22))).getTime()).toBe(new Date(2026, 10, 22).getTime());
+    it('is paid in advance: the first rent is due on the move-in day, the next a month later', () => {
+      expect(new Date(nextDueMs(MOVE_IN, at(9, 22))).getTime()).toBe(MOVE_IN);
+      expect(new Date(nextDueMs(MOVE_IN, at(9, 23))).getTime()).toBe(new Date(2026, 10, 22).getTime());
+      expect(coveredUntilMs(MOVE_IN)).toBe(new Date(2026, 10, 22).getTime());
     });
 
     it('opens a week before the due date, not earlier', () => {

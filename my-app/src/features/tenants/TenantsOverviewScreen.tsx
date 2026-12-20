@@ -11,6 +11,7 @@ import { formatInr } from '@/features/rent/rentModel';
 import { StatusBadge } from '@/features/rent/rentUi';
 import {
   filterRoster,
+  needsRentAlert,
   summarizeRoster,
   tabCounts,
   type RosterTenant,
@@ -232,18 +233,19 @@ function Notice({ icon, title, message, actionLabel, onAction }: { icon: React.C
 function TenantCard({ tenant, showProperty }: { tenant: RosterTenant; showProperty: boolean }) {
   const { rent } = tenant;
   const active = tenant.status === 'active';
+  const alert = needsRentAlert(tenant);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${tenant.name}, ${tenant.propertyName}`}
       onPress={() => openTenant(tenant)}
-      style={({ pressed }) => [styles.tenant, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.tenant, alert && styles.tenantAlert, pressed && styles.pressed]}>
       <View style={styles.avatar}>
         <Text style={styles.avatarText}>{initials(tenant.name)}</Text>
       </View>
       <View style={styles.flex}>
         <View style={styles.nameRow}>
-          <Text numberOfLines={1} style={styles.name}>
+          <Text numberOfLines={1} style={[styles.name, alert && styles.alertText]}>
             {tenant.name}
           </Text>
           <View style={[styles.dot, { backgroundColor: active ? BrandColors.accent : BrandColors.textSecondary }]} accessibilityLabel={active ? 'Active' : 'Inactive'} />
@@ -262,13 +264,13 @@ function TenantCard({ tenant, showProperty }: { tenant: RosterTenant; showProper
           <Text style={styles.small}>No rent charge</Text>
         ) : (
           <>
-            <Text style={styles.amount}>{formatInr(rent.latestAmountInr)}</Text>
+            <Text style={[styles.amount, alert && styles.alertText]}>{formatInr(rent.kind === 'unpaid' && alert ? rent.outstandingInr : rent.latestAmountInr)}</Text>
             {rent.kind === 'paid' ? (
               <StatusBadge status="paid" daysOverdue={0} />
             ) : (
               <>
                 <StatusBadge status={rent.status} daysOverdue={rent.daysOverdue} />
-                <Text style={styles.small}>{formatInr(rent.outstandingInr)} due</Text>
+                <Text style={[styles.small, alert && styles.alertText]}>{alert ? 'Outstanding' : `${formatInr(rent.outstandingInr)} due`}</Text>
               </>
             )}
           </>
@@ -312,6 +314,8 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 12, fontWeight: '700', color: BrandColors.textSecondary },
   segmentTextOn: { color: BrandColors.surface },
   tenant: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: BrandColors.surface, borderWidth: 1, borderColor: BrandColors.border },
+  tenantAlert: { backgroundColor: '#FDF1F0', borderColor: BrandColors.error },
+  alertText: { color: BrandColors.error },
   avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E8F0EE' },
   avatarText: { fontSize: 14, fontWeight: '800', color: BrandColors.textPrimary },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

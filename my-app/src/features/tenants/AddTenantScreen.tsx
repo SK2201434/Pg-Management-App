@@ -16,7 +16,7 @@ import { getPropertyErrorMessage } from '@/features/properties/propertyService';
 import { newKey, sharingLabel } from '@/features/properties/propertySetup';
 import type { PropertyRoom } from '@/features/properties/propertyTypes';
 import { useOwnerProperties, usePropertyRooms } from '@/features/properties/usePropertyQueries';
-import { nextDueMs } from '@/features/rent/reminderModel';
+import { coveredUntilMs } from '@/features/rent/reminderModel';
 import { formatDate, formatInr, RECORDABLE_METHODS, parseAmount, startOfDay, type PaymentMethod } from '@/features/rent/rentModel';
 import { AddTenantSheet } from '@/features/tenants/AddTenantSheet';
 import {
@@ -149,7 +149,7 @@ export function AddTenantScreen() {
         result.rentRecorded === true && partial
           ? `${added} ${formatInr(collectedInr)} was recorded as collected. The balance of ${formatInr((rentInr as number) - collectedInr)} is due within 7 days.`
           : result.rentRecorded === true
-          ? `${added} Rent of ${formatInr(collectedInr)} was recorded as collected, covering them until ${formatDate(nextDueMs(form.moveInMs, form.moveInMs))}.`
+          ? `${added} Rent of ${formatInr(collectedInr)} was recorded as collected, covering them until ${formatDate(coveredUntilMs(form.moveInMs))}.`
           : result.rentRecorded === false
             ? `${added} The rent payment could not be recorded. Record it from Needs Attention on the home screen.`
             : added,
@@ -375,7 +375,7 @@ export function AddTenantScreen() {
                 {parseAmount(form.rent) !== null
                   ? partial
                     ? 'Records the part collected; the balance falls due within 7 days.'
-                    : `Records ${formatInr(parseAmount(form.rent) as number)} as paid, covering until ${formatDate(nextDueMs(form.moveInMs, form.moveInMs))}.`
+                    : `Records ${formatInr(parseAmount(form.rent) as number)} as paid, covering until ${formatDate(coveredUntilMs(form.moveInMs))}.`
                   : 'Enter the monthly rent to record the first payment.'}
               </Text>
             </View>

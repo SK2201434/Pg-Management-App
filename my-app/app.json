@@ -10,7 +10,7 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#F3FBF7",
-        "foregroundImage": "./assets/images/hostell-app-icon.png"
+        "foregroundImage": "./assets/images/hostell-adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "app.hostel.in",

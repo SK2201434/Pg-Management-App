@@ -1,3 +1,4 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -159,8 +160,14 @@ function ChooseType({ existing, onChoose }: { existing: RegistrationIntent | nul
           <ThemedText style={[styles.text, styles.onGreenMuted]}>
             {existing
               ? 'Add your phone number and gender to finish your account.'
-              : 'We couldn’t find your sign-up choice on this device. This can’t be changed later.'}
+              : 'Tell us how you’ll use HOSTELL.'}
           </ThemedText>
+          {existing ? null : (
+            <View style={styles.permanent} accessibilityRole="alert">
+              <MaterialIcons name="info-outline" size={20} color={BrandColors.accent} />
+              <ThemedText style={styles.permanentText}>Your account type can’t be changed later, so choose carefully.</ThemedText>
+            </View>
+          )}
 
           {existing ? null : (
             <View style={styles.options} accessibilityRole="radiogroup">
@@ -221,6 +228,18 @@ const styles = StyleSheet.create({
   chooseColumn: { width: '100%', maxWidth: 380, gap: Spacing.three },
   onGreen: { color: BrandColors.textPrimary },
   onGreenMuted: { color: BrandColors.textSecondary },
+  permanent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.accent,
+    backgroundColor: '#F7FCF9',
+  },
+  permanentText: { flex: 1, fontSize: 14, fontWeight: '700', color: BrandColors.textPrimary },
   options: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.two },
   option: {
     flex: 1,

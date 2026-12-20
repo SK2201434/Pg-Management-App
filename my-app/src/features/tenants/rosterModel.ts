@@ -63,6 +63,10 @@ export function summarizeRoster(roster: readonly RosterTenant[], rentAvailable: 
   };
 }
 
+/** Rent that is owed and already due (late, or due today): the tenants the owner should chase, shown in red. */
+export const needsRentAlert = (r: Pick<RosterTenant, 'rent'>): boolean =>
+  r.rent.kind === 'unpaid' && (r.rent.status === 'overdue' || r.rent.status === 'due-today');
+
 export type StatusTab = 'all' | 'active' | 'due' | 'overdue';
 
 const isOverdue = (r: RosterTenant) => r.rent.kind === 'unpaid' && r.rent.status === 'overdue';

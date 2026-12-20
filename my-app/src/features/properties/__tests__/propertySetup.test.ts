@@ -1,15 +1,19 @@
 import {
+  applyRateToRooms,
   bedLabelsFor,
   buildRoomWrites,
   chunkRoomWrites,
   emptyForm,
   formatRentRange,
+  hasErrors,
   labelsLostBy,
   newRoom,
   parseRent,
   orderedPhotos,
   propertyFields,
   renumberAutoRooms,
+  roomsMatching,
+  withConfiguredRate,
   summarize,
   validateForm,
   type PropertyForm,
@@ -106,6 +110,50 @@ describe('rent', () => {
     expect(s.roomsWithoutRent).toBe(1);
     expect(formatRentRange(s.rent)).toBe('₹7,000 – ₹9,000 / bed');
     expect(formatRentRange(summarize(form({ rooms: [room()] })).rent)).toBe('Not configured');
+  });
+});
+
+describe('pricing by sharing type', () => {
+  const rooms = [
+    room({ key: 'a', sharing: 2, ac: false, rent: '7000' }),
+    room({ key: 'b', sharing: 2, ac: false }),
+    room({ key: 'c', sharing: 2, ac: true, rent: '9000' }),
+    room({ key: 'd', sharing: 1, ac: false }),
+  ];
+
+  it('matches only the same sharing and AC setting', () => {
+    expect(roomsMatching(rooms, 2, false).map((r) => r.key)).toEqual(['a', 'b']);
+    expect(roomsMatching(rooms, 3, false)).toEqual([]);
+  });
+
+  it('applies the rate to matching rooms, overriding existing rents, and leaves the rest alone', () => {
+    const out = applyRateToRooms(rooms, 2, false, 6500);
+    expect(out.map((r) => r.rent)).toEqual(['6500', '6500', '9000', '']);
+    expect(out[2]).toBe(rooms[2]);
+    expect(rooms[0].rent).toBe('7000');
+  });
+});
+
+describe('configured rates', () => {
+  const rates = { '2-nonac': '6500', '1-ac': '9000' };
+
+  it('fills a room rent from the price of its sharing type and AC setting', () => {
+    expect(withConfiguredRate(room({ sharing: 2, ac: false }), rates).rent).toBe('6500');
+    expect(withConfiguredRate(room({ sharing: 1, ac: true }), rates).rent).toBe('9000');
+  });
+
+  it('leaves a room alone when it has no sharing type or its type has no price', () => {
+    const none = room({ sharing: 0, rent: '5000' });
+    expect(withConfiguredRate(none, rates)).toBe(none);
+    const unpriced = room({ sharing: 3, rent: '5000' });
+    expect(withConfiguredRate(unpriced, rates)).toBe(unpriced);
+  });
+
+  it('starts new rooms with no sharing type and requires one before saving', () => {
+    const fresh = newRoom([], null);
+    expect(fresh.sharing).toBe(0);
+    expect(validateForm(form({ rooms: [fresh] })).rooms[fresh.key]).toBe('Choose the sharing type.');
+    expect(hasErrors(validateForm(form({ rooms: [{ ...fresh, sharing: 2 }] })))).toBe(false);
   });
 });
 

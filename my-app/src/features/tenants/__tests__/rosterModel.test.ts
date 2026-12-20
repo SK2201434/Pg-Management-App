@@ -1,6 +1,7 @@
 import type { LedgerRow } from '@/features/rent/rentModel';
 import {
   filterRoster,
+  needsRentAlert,
   summarizeRoster,
   tabCounts,
   tenantRent,
@@ -83,5 +84,17 @@ describe('roster search by room', () => {
     const r = [person('c', 'p2', { kind: 'none' }), person('a', 'p1', { kind: 'none' })];
     expect(filterRoster(r, { propertyId: 'all', tab: 'all', search: 'room 204' }).map((x) => x.key)).toEqual(['p2:c']);
     expect(filterRoster(r, { propertyId: 'all', tab: 'all', search: 'cot 2' }).map((x) => x.key)).toEqual(['p2:c']);
+  });
+});
+
+describe('needsRentAlert', () => {
+  it('is true for rent that is overdue or due today, and false for anything else', () => {
+    const unpaid = (status: 'overdue' | 'due-today' | 'partial' | 'upcoming') => ({ rent: { kind: 'unpaid', status, latestAmountInr: 6000, outstandingInr: 6000, daysOverdue: 0 } as const });
+    expect(needsRentAlert(unpaid('overdue'))).toBe(true);
+    expect(needsRentAlert(unpaid('due-today'))).toBe(true);
+    expect(needsRentAlert(unpaid('upcoming'))).toBe(false);
+    expect(needsRentAlert(unpaid('partial'))).toBe(false);
+    expect(needsRentAlert({ rent: { kind: 'paid', latestAmountInr: 6000 } })).toBe(false);
+    expect(needsRentAlert({ rent: { kind: 'none' } })).toBe(false);
   });
 });

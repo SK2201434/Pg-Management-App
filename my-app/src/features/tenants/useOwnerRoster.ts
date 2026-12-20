@@ -1,6 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
+import { missedMonthRows, scheduledRows, type PropertyData } from '@/features/dashboard/dashboardModel';
 import { selectOwner } from '@/features/auth/ownerAuthSelectors';
 import { fetchPropertyTenants } from '@/features/properties/propertyService';
 import { propertyTenantsQueryKey, useOwnerProperties } from '@/features/properties/usePropertyQueries';
@@ -58,6 +59,10 @@ export function useOwnerRoster() {
       const payments = paymentQs[i]?.data;
       const names = new Map(members.map((m) => [m.tenantUid, m.name]));
       const ledger = charges && payments ? buildLedger(charges, payments, names, now) : null;
+      // Months that are due but not recorded as charges yet (the same rows the dashboard counts), so a
+      // newly added tenant's rent shows here as well.
+      const data: PropertyData = { id: property.id, name: property.name, rooms: null, tenants: members, charges: charges ?? [], payments: payments ?? [], trackingStartMs: property.createdMs ?? null };
+      const unrecorded = ledger ? [...missedMonthRows(data, now), ...scheduledRows(data, now)].map((x) => x.row) : [];
       for (const m of members) {
         out.push({
           key: `${property.id}:${m.tenantUid}`,
@@ -67,7 +72,7 @@ export function useOwnerRoster() {
           propertyName: property.name,
           status: m.status,
           placement: m.roomNumber ? `Room ${m.roomNumber} · ${m.bedLabel ?? 'Bed'}` : null,
-          rent: ledger ? tenantRent(ledger.filter((r) => r.charge.tenantUid === m.tenantUid)) : { kind: 'none' },
+          rent: ledger ? tenantRent([...ledger, ...unrecorded].filter((r) => r.charge.tenantUid === m.tenantUid)) : { kind: 'none' },
         });
       }
     });

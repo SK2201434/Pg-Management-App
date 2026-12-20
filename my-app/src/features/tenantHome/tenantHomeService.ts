@@ -22,6 +22,7 @@ export async function fetchTenantStay(uid: string, knownPropertyIds: readonly st
   const db = getFirestoreDb();
   const user = await getDoc(doc(db, 'users', uid));
   const code = text(user.data()?.referralCode);
+  if (__DEV__) console.log('[tenant-stay] start', { uid, referralCode: code });
   // A tenant who joined with an invite code has a referral; one the owner added after approving a
   // stay request has an approved request instead.
   const requested = code === null ? await approvedRequestProperty(uid, knownPropertyIds) : null;
@@ -36,6 +37,7 @@ export async function fetchTenantStay(uid: string, knownPropertyIds: readonly st
     if (propertyId === null) return { state: 'unavailable' };
 
     const member = await getDoc(doc(db, 'properties', propertyId, 'members', uid));
+    if (__DEV__) console.log('[tenant-stay] member', { propertyId, exists: member.exists(), status: member.data()?.status });
     // Approved, but the owner has not added them to the property yet: no stay so far (the request shows the status).
     if (!member.exists()) return requested !== null ? { state: 'none' } : { state: 'inactive' };
     if (member.data().status !== 'active') return { state: 'inactive' };
@@ -126,6 +128,7 @@ async function approvedRequestProperty(uid: string, known: readonly string[]): P
     if (__DEV__) console.warn('[tenant-stay] approved-request lookup failed', JSON.stringify(describeLoadError(error)));
     if (classifyLoadError(error) === 'network') throw error;
   }
+  if (__DEV__) console.log('[tenant-stay] lookup', { uid, fromMembers, approvedRequests: candidates, known });
   for (const id of [...new Set([...fromMembers, ...candidates, ...known])]) {
     try {
       if ((await getDoc(doc(db, 'properties', id, 'members', uid))).exists()) return id;

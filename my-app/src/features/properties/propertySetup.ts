@@ -12,6 +12,9 @@
 // Occupancy is not stored anywhere: it comes from stays (future module). Rent lives on the room,
 // once, and the property's min/max rent is derived from the rooms.
 
+import { DEFAULT_POLICY, type MoveOutPolicy } from '@/features/moveOut/moveOutModel';
+import { cleanRules } from '@/features/properties/houseRulesModel';
+
 export const BedStatuses = { Available: 'available', Unavailable: 'unavailable' } as const;
 export type BedStatus = (typeof BedStatuses)[keyof typeof BedStatuses];
 
@@ -68,7 +71,7 @@ export type RoomDraft = {
   numberAuto: boolean;
   /** 0 = ground floor. `null` when the property is not organised by floor. */
   floor: number | null;
-  /** Number of beds: 1 sharing, 2 sharing, 3 sharing and so on. */
+  /** Number of beds: 1 sharing, 2 sharing, 3 sharing and so on. 0 = not chosen yet (a new room starts this way). */
   sharing: number;
   ac: boolean;
   /** Monthly rent per bed in whole rupees, as typed. Empty = not configured. */
@@ -105,6 +108,15 @@ export type PropertyForm = {
   useFloors: boolean;
   floorCount: number;
   rooms: RoomDraft[];
+  /**
+   * Rent per bed set by sharing type, as typed, keyed by `rateKey(sharing, ac)`. Choosing a room's sharing
+   * (and AC) fills in its rent from here; the owner can still change any room's rent by hand.
+   */
+  sharingRates: Record<string, string>;
+  /** Rules and regulations as typed (empty lines allowed while editing); cleaned when saved. Set only while creating. */
+  houseRules: string[];
+  /** How tenants may move out. Set only while creating. */
+  moveOutPolicy: MoveOutPolicy;
 };
 
 export const emptyForm = (): PropertyForm => ({
@@ -125,6 +137,9 @@ export const emptyForm = (): PropertyForm => ({
   useFloors: false,
   floorCount: 1,
   rooms: [],
+  sharingRates: {},
+  houseRules: [],
+  moveOutPolicy: DEFAULT_POLICY,
 });
 
 export const floorLabel = (floor: number): string => (floor === 0 ? 'Ground floor' : `Floor ${floor}`);
@@ -164,7 +179,8 @@ export function newRoom(rooms: readonly RoomDraft[], floor: number | null, from?
     roomNumber: suggestRoomNumber(rooms, floor),
     numberAuto: true,
     floor,
-    sharing: from?.sharing ?? 2,
+    // No sharing type until the owner chooses one, so a rate is never applied by guesswork.
+    sharing: from?.sharing ?? 0,
     ac: from?.ac ?? false,
     rent: from?.rent ?? '',
     bedLabels: [],
@@ -193,6 +209,43 @@ export function parseRent(raw: string): number | null {
   const value = Number(text);
   return value >= 1 && value <= MAX_RENT_INR ? value : null;
 }
+
+/** Key of a sharing type in `PropertyForm.sharingRates`: the bed count plus the AC setting. */
+export const rateKey = (sharing: number, ac: boolean): string => `${sharing}-${ac ? 'ac' : 'nonac'}`;
+
+/** Rooms with exactly this sharing (number of beds) and AC setting. */
+export function roomsMatching(rooms: readonly RoomDraft[], sharing: number, ac: boolean): RoomDraft[] {
+  return rooms.filter((r) => r.sharing === sharing && r.ac === ac);
+}
+
+/**
+ * Applies a sharing type's rent to every room of that type, replacing any rent already there (typed
+ * by hand or from an earlier apply). Other rooms are returned untouched.
+ */
+export function applyRateToRooms(
+  rooms: readonly RoomDraft[],
+  sharing: number,
+  ac: boolean,
+  rate: number,
+): RoomDraft[] {
+  return rooms.map((r) => (r.sharing === sharing && r.ac === ac ? { ...r, rent: String(rate) } : r));
+}
+
+/**
+ * The room with its rent taken from the configured price for its sharing type and AC setting. A room
+ * without a sharing type, or whose type has no price set, is returned as it is.
+ */
+export function withConfiguredRate(room: RoomDraft, rates: Readonly<Record<string, string>>): RoomDraft {
+  if (room.sharing < 1) return room;
+  const rate = parseRent(rates[rateKey(room.sharing, room.ac)] ?? '');
+  return rate === null ? room : { ...room, rent: String(rate) };
+}
+
+export const SHARING_REQUIRED_MESSAGE = 'Choose the sharing type.';
+
+/** Whether a room error belongs to the Beds & rent step (rather than the room number on the Rooms step). */
+export const isBedsStepError = (message: string): boolean =>
+  message === SHARING_REQUIRED_MESSAGE || message.startsWith('Rent must');
 
 const norm = (value: string) => value.trim().toLowerCase();
 
@@ -239,6 +292,7 @@ export function validateForm(form: PropertyForm): FormErrors {
     if (!number) errors.rooms[room.key] = 'Enter a room number.';
     else if (number.length > ROOM_NUMBER_MAX) errors.rooms[room.key] = `Use at most ${ROOM_NUMBER_MAX} characters.`;
     else if (seen.has(scope)) errors.rooms[room.key] = 'This room number is already used.';
+    else if (room.sharing < 1) errors.rooms[room.key] = SHARING_REQUIRED_MESSAGE;
     else if (room.rent.trim() !== '' && parseRent(room.rent) === null) {
       errors.rooms[room.key] = `Rent must be a whole number from 1 to ${MAX_RENT_INR.toLocaleString('en-IN')}.`;
     }
@@ -311,7 +365,8 @@ export function isDirty(form: PropertyForm): boolean {
     ) ||
     form.photos.length > 0 ||
     form.roomPhotos.length > 0 ||
-    form.rooms.length > 0
+    form.rooms.length > 0 ||
+    cleanRules(form.houseRules).length > 0
   );
 }
 

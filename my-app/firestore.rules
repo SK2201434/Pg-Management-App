@@ -848,8 +848,8 @@ service cloud.firestore {
       // `setupStatus` and count as ready. `photos` can only be added by the update that finalizes.
       allow create: if isActiveOwner()
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'propertyType', 'location', 'description',
-             'contactName', 'contactPhone', 'city', 'state', 'postalCode', 'geo', 'amenities', 'setupStatus', 'status',
-             'createdAt', 'updatedAt'])
+             'contactName', 'contactPhone', 'city', 'state', 'postalCode', 'geo', 'amenities', 'houseRules', 'moveOutPolicy',
+             'setupStatus', 'status', 'createdAt', 'updatedAt'])
         && request.resource.data.keys().hasAll(['ownerUid', 'name', 'location', 'city', 'state',
              'postalCode', 'contactName', 'contactPhone', 'setupStatus', 'createdAt', 'updatedAt'])
         && request.resource.data.ownerUid == request.auth.uid
@@ -869,7 +869,7 @@ service cloud.firestore {
         && resource.data.ownerUid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['name', 'propertyType', 'location', 'description', 'contactName', 'contactPhone', 'city',
-                       'state', 'postalCode', 'geo', 'amenities', 'photos', 'roomPhotos', 'houseRules', 'moveOutPolicy', 'setupStatus', 'status',
+                       'state', 'postalCode', 'geo', 'amenities', 'photos', 'roomPhotos', 'setupStatus', 'status',
                        'updatedAt'])
         && isShortString(request.resource.data.name, 120)
         && validPropertyExtras(request.resource.data)
@@ -982,7 +982,12 @@ service cloud.firestore {
       }
 
       match /bedAllocations/{bedId} {
-        allow get, list: if hasActiveProfile() && resource.data.ownerUid == request.auth.uid;
+        // A free bed has no claim yet: `resource` is null, and reading `resource.data` would error and
+        // deny the owner's availability check. The property's owner may read the missing claim (to learn
+        // the bed is free); anyone else is still denied.
+        allow get: if hasActiveProfile()
+          && (resource == null ? ownsProperty(pid) : resource.data.ownerUid == request.auth.uid);
+        allow list: if hasActiveProfile() && resource.data.ownerUid == request.auth.uid;
         allow create: if ownsProperty(pid) && validAllocation(pid, bedId);
         // Only the name snapshot, and only to match the resident's edited name (same batch).
         allow update: if ownsProperty(pid) && resource.data.ownerUid == request.auth.uid
@@ -1094,7 +1099,12 @@ service cloud.firestore {
         allow update: if hasActiveProfile()
           && ((resource.data.tenantUid == request.auth.uid && validTenantStayRequestChange(pid))
               || (resource.data.ownerUid == request.auth.uid && validOwnerDecision()));
-        allow delete: if false;
+        // The owner clears an approved request only as part of removing that tenant: their membership must be
+        // gone after the same batch. This lets the tenant ask to stay again; nothing else can delete a request.
+        allow delete: if ownsProperty(pid)
+          && resource.data.ownerUid == request.auth.uid
+          && resource.data.status == 'approved'
+          && !existsAfter(memberPath(pid, tenantUid));
       }
 
       // Property updates (announcements). The owner manages them. A tenant reads them only while

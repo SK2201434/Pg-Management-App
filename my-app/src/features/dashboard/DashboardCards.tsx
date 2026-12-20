@@ -129,6 +129,9 @@ type AttentionProps = {
   /** Tenants who said the phone number the owner entered is not theirs. They stay here until the owner resolves them. */
   verifyTenants: readonly PhoneMatch[];
   onOpenVerify: (match: PhoneMatch) => void;
+  /** Registered tenants whose phone number matches a resident the owner added; the owner has to confirm them. */
+  confirmTenants: readonly PhoneMatch[];
+  onOpenConfirm: () => void;
 };
 
 const VISIBLE = 6;
@@ -142,9 +145,9 @@ const FILTERS: { key: AttentionFilter; label: string }[] = [
 
 // Overdue, due-today and soon-due (next 7 days) balances. Reminders and payment verification do not exist in the app, so the
 // only action is Record (the existing payment flow); tapping a row opens the tenant.
-export function NeedsAttention({ metric, nowMs, onRecord, onRemind, stayRequests, onOpenStayRequests, onOpenTenant, verifyTenants, onOpenVerify }: AttentionProps) {
+export function NeedsAttention({ metric, nowMs, onRecord, onRemind, stayRequests, onOpenStayRequests, onOpenTenant, verifyTenants, onOpenVerify, confirmTenants, onOpenConfirm }: AttentionProps) {
   const [filter, setFilter] = useState<AttentionFilter>('all');
-  const count = metric.status === 'ready' ? metric.value.length + stayRequests.length + verifyTenants.length : null;
+  const count = metric.status === 'ready' ? metric.value.length + stayRequests.length + verifyTenants.length + confirmTenants.length : null;
   return (
     <View style={styles.section}>
       <View style={styles.titleRow}>
@@ -187,6 +190,36 @@ export function NeedsAttention({ metric, nowMs, onRecord, onRemind, stayRequests
           ))}
         </View>
       ) : null}
+      {confirmTenants.length > 0 ? (
+        <View style={styles.list}>
+          {confirmTenants.map((m, i) => (
+            <Pressable
+              key={m.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.residentName} created an account as ${m.tenantName}. Confirm tenant`}
+              onPress={onOpenConfirm}
+              style={[styles.row, styles.rowTop, i > 0 && styles.rowDivider]}>
+              <View style={styles.avatar}>
+                <MaterialIcons name="how-to-reg" size={20} color={BrandColors.accent} />
+              </View>
+              <View style={styles.flex}>
+                <Text numberOfLines={1} style={styles.rowName}>
+                  {m.residentName}
+                </Text>
+                <Text numberOfLines={2} style={styles.small}>
+                  Joined HOSTELL as {m.tenantName} · {m.propertyName}
+                </Text>
+              </View>
+              <View style={styles.rowRight}>
+                <Text style={styles.soonLabel}>Confirm tenant</Text>
+                <View style={styles.remind}>
+                  <Text style={styles.remindText}>Review</Text>
+                </View>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {stayRequests.length > 0 ? (
         <View style={styles.list}>
           {stayRequests.map((r, i) => (
@@ -219,7 +252,7 @@ export function NeedsAttention({ metric, nowMs, onRecord, onRemind, stayRequests
       ) : null}
       <MetricBoundary metric={metric} skeletonHeight={60}>
         {(rows) => {
-          if (rows.length === 0 && (stayRequests.length > 0 || verifyTenants.length > 0)) return null;
+          if (rows.length === 0 && (stayRequests.length > 0 || verifyTenants.length > 0 || confirmTenants.length > 0)) return null;
           if (rows.length === 0) {
             return (
               <Card>

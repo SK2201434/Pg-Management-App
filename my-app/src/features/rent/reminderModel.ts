@@ -40,7 +40,7 @@ const DAY_MS = 86_400_000;
 export type RentSchedule = { moveInMs: number; rentInr: number };
 
 /** `ms` shifted by whole months, keeping the day of month (clamped to the month's last day: 31 Jan -> 28 Feb). */
-function addMonths(ms: number, months: number): number {
+export function addMonths(ms: number, months: number): number {
   const d = new Date(ms);
   const target = new Date(d.getFullYear(), d.getMonth() + months, 1);
   const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
@@ -53,35 +53,39 @@ export const periodOf = (ms: number): string => {
 };
 
 /**
- * TEMPORARY, FOR TESTING: rent is due the day after joining, then on that day each month. Set to
- * `false` to go back to the real cycle (due on the move-in day, one month after joining).
+ * TEMPORARY, FOR TESTING: shifts every due date to the day after joining. Set to `false` for the real
+ * cycle (the first rent is due on the move-in day).
  */
 export const DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING = false;
 
 /**
- * The next rent due date that has not passed: the move-in day, one month on, then the month after.
- * A tenant who moved in on 22 Oct first pays by 22 Nov. (While the testing switch above is on, the
- * first due date is 23 Oct instead.)
+ * Rent is paid in advance for each monthly cycle, so a cycle's rent falls due on the day it starts: the
+ * move-in day itself, then the same day each month. A tenant who moved in on 22 Oct owes October's rent
+ * on 22 Oct, November's on 22 Nov, and so on.
+ *
+ * The next rent due date that has not passed. (While the testing switch above is on, it is shifted to
+ * the day after joining.)
  */
 export function nextDueMs(moveInMs: number, nowMs: number): number {
   const today = startOfDay(nowMs);
-  const test = DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING;
-  const anchor = test ? startOfDay(startOfDay(moveInMs) + 1.5 * DAY_MS) : startOfDay(moveInMs);
-  let k = test ? 0 : 1;
+  const anchor = DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING ? startOfDay(startOfDay(moveInMs) + 1.5 * DAY_MS) : startOfDay(moveInMs);
+  let k = 0;
   while (addMonths(anchor, k) < today) k += 1;
   return addMonths(anchor, k);
 }
+
+/** The date the first paid month runs to: one month after the move-in day (what rent collected at move-in covers). */
+export const coveredUntilMs = (moveInMs: number): number => addMonths(startOfDay(moveInMs), 1);
 
 /**
  * Every rent due date of a tenant's cycle from `fromMs` to `toMs` (both inclusive), oldest first. It is
  * the same cycle as `nextDueMs`, so the dates agree with the next due date the app already shows.
  */
 export function dueDatesBetween(moveInMs: number, fromMs: number, toMs: number): number[] {
-  const test = DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING;
-  const anchor = test ? startOfDay(startOfDay(moveInMs) + 1.5 * DAY_MS) : startOfDay(moveInMs);
+  const anchor = DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING ? startOfDay(startOfDay(moveInMs) + 1.5 * DAY_MS) : startOfDay(moveInMs);
   const out: number[] = [];
   // Bounded, so a bad date can never loop for long.
-  for (let k = test ? 0 : 1; k < 600; k += 1) {
+  for (let k = 0; k < 600; k += 1) {
     const due = addMonths(anchor, k);
     if (due > toMs) break;
     if (due >= fromMs) out.push(due);

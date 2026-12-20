@@ -20,6 +20,7 @@ import { DetailsStep } from '@/features/properties/addProperty/DetailsStep';
 import { PhotosStep } from '@/features/properties/addProperty/PhotosStep';
 import { ReviewStep } from '@/features/properties/addProperty/ReviewStep';
 import { RoomsStep } from '@/features/properties/addProperty/RoomsStep';
+import { RulesStep } from '@/features/properties/addProperty/RulesStep';
 import { PrimaryButton, SecondaryButton } from '@/features/properties/addProperty/formParts';
 import { getPropertyErrorMessage, isDuplicateLocationError } from '@/features/properties/propertyService';
 import type { SaveResult } from '@/features/properties/propertyCreation';
@@ -27,6 +28,7 @@ import {
   detailsValid,
   emptyForm,
   hasErrors,
+  isBedsStepError,
   isDirty,
   validateForm,
   type PropertyForm,
@@ -34,7 +36,7 @@ import {
 import { useAddProperty } from '@/features/properties/useAddProperty';
 
 // Photos come after the rooms so each room can have its own photos.
-const STEPS = ['Details', 'Rooms', 'Beds & rent', 'Photos', 'Review'] as const;
+const STEPS = ['Details', 'Rooms', 'Beds & rent', 'Photos', 'Rules', 'Review'] as const;
 const LAST = STEPS.length - 1;
 
 function successMessage(result: SaveResult, withRooms: boolean): string {
@@ -50,7 +52,7 @@ function successMessage(result: SaveResult, withRooms: boolean): string {
   return lines.join('\n\n');
 }
 
-// Add Property wizard: Details -> Rooms -> Beds & rent -> Photos -> Review. One form object holds
+// Add Property wizard: Details -> Rooms -> Beds & rent -> Photos -> Rules -> Review. One form object holds
 // every section, so moving between steps never loses input. Saving goes through
 // PropertySaveSession (draft -> rooms/beds -> photos -> ready), which can be retried safely.
 export function AddPropertyScreen() {
@@ -118,7 +120,10 @@ export function AddPropertyScreen() {
     const found = validateForm(form);
     if (hasErrors(found)) {
       setShowErrors(true);
-      goTo(Object.keys(found.rooms).length > 0 ? 1 : 0);
+      const roomErrors = Object.entries(found.rooms);
+      // Sharing and rent problems are fixed on Beds & rent; room-number problems on Rooms.
+      const onBedsStep = roomErrors.length > 0 && roomErrors.every(([, message]) => isBedsStepError(message));
+      goTo(roomErrors.length === 0 ? 0 : onBedsStep ? 2 : 1, onBedsStep ? roomErrors[0][0] : null);
       return;
     }
     save(form, {
@@ -174,7 +179,8 @@ export function AddPropertyScreen() {
           />
         )}
         {step === 3 && <PhotosStep {...stepProps} />}
-        {step === 4 && <ReviewStep {...stepProps} onSetRent={(roomKey) => goTo(2, roomKey)} />}
+        {step === 4 && <RulesStep {...stepProps} />}
+        {step === 5 && <ReviewStep {...stepProps} onSetRent={(roomKey) => goTo(2, roomKey)} />}
 
         {isPending ? (
           <View style={styles.status} accessibilityLiveRegion="polite">

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { selectOwner } from '@/features/auth/ownerAuthSelectors';
 import { ownerPropertiesQueryKey } from '@/features/properties/usePropertyQueries';
 import type { ResidentEdit } from '@/features/tenants/addTenantModel';
-import { createResident, fetchResidentDetail, removeResident, updateResident, type AddResidentResult, type ResidentInput } from '@/features/tenants/residentService';
+import { createResident, fetchResidentDetail, removeTenant, updateResident, type AddResidentResult, type ResidentInput } from '@/features/tenants/residentService';
 import { useAppSelector } from '@/store/hooks';
 
 /**
@@ -49,12 +49,12 @@ export function useUpdateResident(propertyId: string, residentId: string, bedId:
   });
 }
 
-/** Unassigns a hand-added tenant's bed, then refreshes everything under the owner's properties. */
-export function useRemoveResident(propertyId: string, residentId: string) {
+/** Removes a tenant from the property (and frees their bed), then refreshes everything under the owner's properties. */
+export function useRemoveTenant(propertyId: string, tenant: { tenantId: string; source: 'added' | 'joined'; accountUid?: string }) {
   const ownerUid = useAppSelector(selectOwner)?.uid;
   const queryClient = useQueryClient();
   return useMutation<void, Error, void>({
-    mutationFn: () => removeResident(propertyId, ownerUid as string, residentId),
+    mutationFn: () => removeTenant(propertyId, ownerUid as string, tenant),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ownerPropertiesQueryKey(ownerUid) }),
   });
 }

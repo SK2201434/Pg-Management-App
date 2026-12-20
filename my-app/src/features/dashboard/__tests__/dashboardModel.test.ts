@@ -11,10 +11,10 @@ import {
   propertiesOwing,
   rentRows,
   scopeProperties,
+  scheduledRows,
   type PropertyData,
 } from '@/features/dashboard/dashboardModel';
 import type { PropertyRoom, PropertyTenant } from '@/features/properties/propertyTypes';
-import { DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING } from '@/features/rent/reminderModel';
 import type { RentCharge, RentPayment } from '@/features/rent/rentModel';
 
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime();
@@ -146,8 +146,8 @@ describe('rent counted from when the property was added to HOSTELL', () => {
 
   it('does not count months that fell due before the property was added', () => {
     const missed = missedMonthRows(property(), NOW_NOV);
-    // Only October's due date falls after 1 Oct and before today; August and September are not counted.
-    expect(missed.map((m) => m.row.charge.period)).toEqual(['2026-10']);
+    // Rent is paid in advance, so the month in progress at registration (due 6 Sep) counts, and 6 Oct; August is not counted.
+    expect(missed.map((m) => m.row.charge.period)).toEqual(['2026-09', '2026-10']);
     expect(missed[0].row).toMatchObject({ remainingInr: 6000, status: 'overdue' });
   });
 
@@ -156,26 +156,64 @@ describe('rent counted from when the property was added to HOSTELL', () => {
     const rows = rentRows([p], NOW_NOV) ?? [];
     const attention = attentionRows([p], rows, NOW_NOV);
     const overdue = attention.filter((a) => a.status === 'overdue');
-    expect(overdue).toHaveLength(1);
-    expect(overdue[0]).toMatchObject({ chargeId: null, period: '2026-10', remainingInr: 6000 });
+    expect(overdue.map((a) => a.period).sort()).toEqual(['2026-09', '2026-10']);
+    expect(overdue[0]).toMatchObject({ chargeId: null, remainingInr: 6000 });
   });
 
   it('skips a month that already has a recorded charge, and counts nothing when the start date is unknown', () => {
-    const recorded = property({ charges: [charge('t', '2026-10', 6000, day(2026, 10, 6))] });
+    const recorded = property({ charges: [charge('t', '2026-09', 6000, day(2026, 9, 6)), charge('t', '2026-10', 6000, day(2026, 10, 6))] });
     expect(missedMonthRows(recorded, NOW_NOV)).toEqual([]);
     expect(missedMonthRows(property({ trackingStartMs: null }), NOW_NOV)).toEqual([]);
   });
 
   it('counts every missed month once the property was added earlier', () => {
     const missed = missedMonthRows(property({ trackingStartMs: day(2026, 8, 1) }), NOW_NOV);
-    // Real cycle: first due one month after joining (Sep, Oct). While the testing switch is on, rent is
-    // due from the day after joining (Aug, Sep, Oct).
-    expect(missed.map((m) => m.row.charge.period)).toEqual(DUE_NEXT_DAY_AFTER_JOINING_FOR_TESTING ? ['2026-08', '2026-09', '2026-10'] : ['2026-09', '2026-10']);
+    // Paid in advance: the first month is due on the joining day (6 Aug), then 6 Sep and 6 Oct.
+    expect(missed.map((m) => m.row.charge.period)).toEqual(['2026-08', '2026-09', '2026-10']);
   });
 
   it('reports the date rent is counted from', () => {
     expect(trackingNote([property()])).toEqual({ sinceMs: day(2026, 10, 1), propertyCount: 1 });
     expect(trackingNote([property(), property({ id: 'q', trackingStartMs: day(2026, 9, 1) })])).toEqual({ sinceMs: day(2026, 9, 1), propertyCount: 2 });
     expect(trackingNote([property({ trackingStartMs: null })])).toBeNull();
+  });
+});
+
+describe('rent paid in advance: a tenant who joined a month ago', () => {
+  const TODAY = day(2026, 12, 20) + 10 * 3_600_000;
+  // Joined 20 Nov 2026, today is 20 Dec 2026, rent 6000, property registered long before.
+  const joined: PropertyTenant = { ...tenant('t', 'Tara'), joinedAtMs: day(2026, 11, 20), rentInr: 6000 };
+  const property = (over: Partial<PropertyData> = {}): PropertyData => ({ id: 'p', name: 'Palm', rooms: [], tenants: [joined], charges: [], payments: [], trackingStartMs: day(2026, 10, 1), ...over });
+  const outstanding = (p: PropertyData) => {
+    const rows = rentRows([p], TODAY) ?? [];
+    return attentionRows([p], rows, TODAY).reduce((sum, a) => sum + a.remainingInr, 0);
+  };
+  const movein = (periodCharge: RentCharge): Partial<PropertyData> => ({
+    charges: [periodCharge],
+    payments: [{ ...pay(periodCharge.id, 't', 6000, day(2026, 11, 20)), id: 't_movein' }],
+  });
+
+  it('owes two months when rent was not collected at joining: the joining month and the month due today', () => {
+    const p = property();
+    expect(missedMonthRows(p, TODAY).map((m) => m.row.charge.period)).toEqual(['2026-11']);
+    expect(scheduledRows(p, TODAY).map((m) => [m.row.charge.period, m.row.status])).toEqual([['2026-12', 'due-today']]);
+    expect(outstanding(p)).toBe(12000);
+  });
+
+  it('owes the month due today when the first month was collected at joining', () => {
+    const p = property(movein(charge('t', '2026-11', 6000, day(2026, 11, 20))));
+    expect(missedMonthRows(p, TODAY)).toEqual([]);
+    expect(outstanding(p)).toBe(6000);
+  });
+
+  it('does not charge the joining month again for older tenants whose move-in payment sits on the next month', () => {
+    const p = property(movein(charge('t', '2026-12', 6000, day(2026, 12, 20))));
+    expect(missedMonthRows(p, TODAY)).toEqual([]);
+    expect(outstanding(p)).toBe(0);
+  });
+
+  it('counts a tenant who joined today as due today', () => {
+    const p = property({ tenants: [{ ...joined, joinedAtMs: day(2026, 12, 20) }] });
+    expect(scheduledRows(p, TODAY).map((m) => [m.row.charge.period, m.row.status])).toEqual([['2026-12', 'due-today']]);
   });
 });

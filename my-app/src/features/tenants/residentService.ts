@@ -6,9 +6,9 @@ import { isGender, type Gender } from '@/constants/account';
 
 import { getFirestoreDb } from '@/config/firebase';
 import { toRequestError } from '@/features/properties/propertyService';
-import { nextDueMs, periodOf } from '@/features/rent/reminderModel';
+import { periodOf } from '@/features/rent/reminderModel';
 import { startOfDay, type PaymentMethod } from '@/features/rent/rentModel';
-import { ensureRentCharge, fetchPayments, fetchRentCharges, recordPayment } from '@/features/rent/rentService';
+import { ensureRentCharge, recordPayment } from '@/features/rent/rentService';
 import { bedClaimIsOurs, type NewResident, type ResidentEdit } from '@/features/tenants/addTenantModel';
 
 /** The chosen bed is no longer free (blocked, or another resident holds it). */
@@ -53,14 +53,20 @@ export type AddResidentResult = { rentRecorded: boolean | null };
  * this second step fails the tenant is still added, and the result says the payment was not recorded.
  */
 export async function createResident(propertyId: string, ownerUid: string, input: ResidentInput): Promise<AddResidentResult> {
+  console.log('[createResident] request', { propertyId, ownerUid, input });
   await addResident(propertyId, ownerUid, input);
-  if (!input.collect) return { rentRecorded: null };
+  console.log('[createResident] tenant added', { residentId: input.residentId, bedId: input.bedId });
+  if (!input.collect) {
+    console.log('[createResident] response', { rentRecorded: null });
+    return { rentRecorded: null };
+  }
   try {
-    const cycleDueMs = nextDueMs(input.moveInMs, input.moveInMs);
+    // Rent is paid in advance, so what is collected at move-in pays the first month, which fell due on the move-in day.
+    const cycleDueMs = startOfDay(input.moveInMs);
     const partial = input.collect.amountInr < input.rentInr;
     // A part-paid first cycle owes its balance within 7 days, whatever the cycle length. The cycle itself
     // (its period, and every later one) stays anchored to the move-in date, so settling the balance late
-    // never shifts the tenant's billing day. A fully paid first cycle is covered until the cycle's due date.
+    // never shifts the tenant's billing day. A fully paid first month is simply recorded as paid.
     const dueMs = partial ? startOfDay(Date.now()) + 7 * DAY_MS : cycleDueMs;
     const chargeId = await ensureRentCharge(propertyId, ownerUid, { tenantUid: input.residentId, period: periodOf(cycleDueMs), amountInr: input.rentInr, dueMs });
     await recordPayment(propertyId, ownerUid, {
@@ -74,8 +80,10 @@ export async function createResident(propertyId: string, ownerUid: string, input
       reference: input.collect.reference,
       note: partial ? 'Part payment collected at move-in' : 'Collected at move-in',
     });
+    console.log('[createResident] response', { rentRecorded: true });
     return { rentRecorded: true };
-  } catch {
+  } catch (error) {
+    console.log('[createResident] rent recording failed', error);
     return { rentRecorded: false };
   }
 }
@@ -109,6 +117,7 @@ async function addResident(propertyId: string, ownerUid: string, input: Resident
     const bed = await getDoc(bedRef);
     if (!bed.exists() || bed.data().status !== 'available') throw new BedUnavailableError();
   } catch (error) {
+    console.log('[addResident] bed availability check failed', error);
     if (error instanceof BedUnavailableError) throw error;
     throw toRequestError(error);
   }
@@ -172,6 +181,7 @@ async function addResident(propertyId: string, ownerUid: string, input: Resident
   try {
     await batch.commit();
   } catch (error) {
+    console.log('[addResident] batch commit failed', error);
     try {
       if (bedClaimIsOurs(await holder(), input.residentId)) return;
     } catch {
@@ -181,49 +191,60 @@ async function addResident(propertyId: string, ownerUid: string, input: Resident
   }
 }
 
-/** The tenant has rent charges or payments on record, so removing them would leave those records orphaned. */
-export class ResidentHasRentRecordsError extends Error {
-  constructor() {
-    super('This tenant has rent records.');
-    this.name = 'ResidentHasRentRecordsError';
-  }
-}
-
 /**
- * Unassigns the bed of a tenant the owner added by hand (and has no account): the resident, their bed claim and
- * their phone marker are removed and the bed is free again, in one batch. For a mistaken entry. Refused when
- * the tenant is linked to an account (their stay and requests depend on it) or has rent records (the dashboard
- * would keep showing rent owed by someone who no longer exists).
+ * Removes a tenant from the property, in one batch. For a tenant the owner added by hand, the resident, their bed claim
+ * and their phone marker are deleted and the bed is free again. For a tenant who has an app account (added and then
+ * linked, or who joined with an invite code), their membership is deleted too, so their app no longer shows the stay,
+ * and their approved stay request is cleared so they can ask to stay again later. Used for a tenant who has left as
+ * well as for a mistaken entry. Rent charges and payments already recorded are kept as history (the ledger shows them
+ * under "Former tenant", and unpaid ones stay owed); no further rent is counted for the tenant.
  */
-export async function removeResident(propertyId: string, ownerUid: string, residentId: string): Promise<void> {
+export async function removeTenant(
+  propertyId: string,
+  ownerUid: string,
+  tenant: { tenantId: string; source: 'added' | 'joined'; accountUid?: string },
+): Promise<void> {
   const db = getFirestoreDb();
-  const residentRef = doc(db, 'properties', propertyId, 'residents', residentId);
   try {
-    const snap = await getDoc(residentRef);
-    const data = snap.data();
-    if (!snap.exists() || data?.ownerUid !== ownerUid || data.propertyId !== propertyId) throw new Error('resident-not-found');
-    if (data.tenantUid !== undefined) throw new Error('resident-linked');
-    const [charges, payments] = await Promise.all([fetchRentCharges(propertyId, ownerUid), fetchPayments(propertyId, ownerUid)]);
-    if (charges.some((c) => c.tenantUid === residentId) || payments.some((p) => p.tenantUid === residentId)) throw new ResidentHasRentRecordsError();
-
     const batch = writeBatch(db);
-    batch.delete(residentRef);
-    const bedId = typeof data.bedId === 'string' ? data.bedId : null;
-    const roomId = typeof data.roomId === 'string' ? data.roomId : null;
-    if (bedId) {
-      const claimRef = doc(db, 'properties', propertyId, 'bedAllocations', bedId);
-      const claim = await getDoc(claimRef);
-      // Only this resident's own claim is released.
-      if (claim.exists() && claim.data().residentId === residentId) batch.delete(claimRef);
-      if (roomId) batch.update(doc(db, 'properties', propertyId, 'rooms', roomId, 'beds', bedId), { occupied: false, updatedAt: serverTimestamp() });
+    let accountUid = tenant.accountUid;
+
+    if (tenant.source === 'added') {
+      const residentRef = doc(db, 'properties', propertyId, 'residents', tenant.tenantId);
+      const snap = await getDoc(residentRef);
+      const data = snap.data();
+      if (!snap.exists() || data?.ownerUid !== ownerUid || data.propertyId !== propertyId) throw new Error('resident-not-found');
+      accountUid = typeof data.tenantUid === 'string' ? data.tenantUid : undefined;
+      batch.delete(residentRef);
+      const bedId = typeof data.bedId === 'string' ? data.bedId : null;
+      const roomId = typeof data.roomId === 'string' ? data.roomId : null;
+      if (bedId) {
+        const claimRef = doc(db, 'properties', propertyId, 'bedAllocations', bedId);
+        const claim = await getDoc(claimRef);
+        // Only this resident's own claim is released.
+        if (claim.exists() && claim.data().residentId === tenant.tenantId) batch.delete(claimRef);
+        if (roomId) batch.update(doc(db, 'properties', propertyId, 'rooms', roomId, 'beds', bedId), { occupied: false, updatedAt: serverTimestamp() });
+      }
+      if (typeof data.phone === 'string') {
+        const marker = residentMarkerRef(data.phone, tenant.tenantId);
+        if ((await getDoc(marker)).exists()) batch.delete(marker);
+      }
     }
-    if (typeof data.phone === 'string') {
-      const marker = residentMarkerRef(data.phone, residentId);
-      if ((await getDoc(marker)).exists()) batch.delete(marker);
+
+    // The tenant's account: their membership of the property and, if the owner approved one, their stay request.
+    // (Deleting a document that is not there is refused by the rules, so each is read first.)
+    if (accountUid) {
+      const memberRef = doc(db, 'properties', propertyId, 'members', accountUid);
+      const member = await getDoc(memberRef);
+      if (member.exists() && member.data().ownerUid === ownerUid) batch.delete(memberRef);
+      else if (tenant.source === 'joined') throw new Error('resident-not-found');
+      const requestRef = doc(db, 'properties', propertyId, 'stayRequests', accountUid);
+      const request = await getDoc(requestRef);
+      if (request.exists() && request.data().ownerUid === ownerUid && request.data().status === 'approved') batch.delete(requestRef);
     }
     await batch.commit();
   } catch (error) {
-    if (error instanceof ResidentHasRentRecordsError || (error instanceof Error && /^resident-/.test(error.message))) throw error;
+    if (error instanceof Error && /^resident-/.test(error.message)) throw error;
     throw toRequestError(error);
   }
 }

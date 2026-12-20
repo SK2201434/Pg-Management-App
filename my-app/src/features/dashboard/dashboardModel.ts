@@ -5,7 +5,7 @@
 // way the Property, Tenants and Rent Ledger screens derive it, so the numbers agree across screens.
 import { occupancyPercent, summarizeRooms } from '@/features/properties/propertyDetailsModel';
 import type { PropertyRoom, PropertyTenant } from '@/features/properties/propertyTypes';
-import { dueDatesBetween, nextDueMs, periodOf } from '@/features/rent/reminderModel';
+import { addMonths, dueDatesBetween, nextDueMs, periodOf } from '@/features/rent/reminderModel';
 import { buildLedger, chargeId, startOfDay, type LedgerRow, type RentCharge, type RentPayment } from '@/features/rent/rentModel';
 import type { AttentionRow, OccupancySummary, RentAmount, UpcomingRow } from '@/features/dashboard/dashboardTypes';
 
@@ -22,6 +22,52 @@ export type PropertyData = {
 };
 
 const DAY_MS = 86_400_000;
+
+type BilledTenant = PropertyTenant & { joinedAtMs: number; rentInr: number };
+
+/** An active tenant the owner added, with a move-in date and a bed rent: the ones billed on a monthly cycle. */
+const isBilled = (t: PropertyTenant): t is BilledTenant => t.status === 'active' && t.source === 'added' && t.joinedAtMs !== null && t.rentInr !== null;
+
+/**
+ * Whether a month of a tenant's cycle already has a record: a charge for it, or, for the first month, the
+ * payment collected at move-in (older tenants have it on the next month's charge instead).
+ */
+function monthIsRecorded(p: PropertyData, t: BilledTenant, period: string): boolean {
+  if ((p.charges ?? []).some((c) => c.tenantUid === t.tenantUid && c.period === period)) return true;
+  return period === periodOf(t.joinedAtMs) && (p.payments ?? []).some((pay) => pay.id === `${t.tenantUid}_movein`);
+}
+
+const placementOf = (t: PropertyTenant) => (t.roomNumber ? `Room ${t.roomNumber} · ${t.bedLabel ?? 'Bed'}` : null);
+
+/**
+ * The next month of each billed tenant when it falls due within `days` (today counts) and nothing is
+ * recorded for it yet: the bed's full rent, due today or coming up. Rent is paid in advance, so the first
+ * month is due on the move-in day and each later one on the same day of its month.
+ */
+export function scheduledRows(p: PropertyData, nowMs: number, days = 7): { tenant: PropertyTenant; row: LedgerRow }[] {
+  const from = startOfDay(nowMs);
+  const to = from + days * DAY_MS;
+  const out: { tenant: PropertyTenant; row: LedgerRow }[] = [];
+  for (const t of p.tenants ?? []) {
+    if (!isBilled(t)) continue;
+    const dueMs = startOfDay(nextDueMs(t.joinedAtMs, nowMs));
+    if (dueMs > to) continue;
+    const period = periodOf(dueMs);
+    if (monthIsRecorded(p, t, period)) continue;
+    out.push({
+      tenant: t,
+      row: {
+        charge: { id: chargeId(t.tenantUid, period), tenantUid: t.tenantUid, period, amountInr: t.rentInr, dueMs },
+        tenantName: t.name,
+        paidInr: 0,
+        remainingInr: t.rentInr,
+        status: dueMs === from ? 'due-today' : 'upcoming',
+        daysOverdue: 0,
+      },
+    });
+  }
+  return out;
+}
 
 /** Limit to one property, or all of them when `propertyId` is null. */
 export const scopeProperties = (all: readonly PropertyData[], propertyId: string | null): PropertyData[] =>
@@ -95,22 +141,17 @@ export function dueSoonRows(list: readonly PropertyData[], rows: readonly Dashbo
     );
 
   for (const p of list) {
-    for (const t of p.tenants ?? []) {
-      if (t.status !== 'active' || t.source !== 'added' || t.joinedAtMs === null || t.rentInr === null) continue;
-      const dueMs = nextDueMs(t.joinedAtMs, nowMs);
-      if (dueMs > to) continue;
-      const period = periodOf(dueMs);
-      if ((p.charges ?? []).some((c) => c.tenantUid === t.tenantUid && c.period === period)) continue;
+    for (const { tenant: t, row } of scheduledRows(p, nowMs, days)) {
       out.push({
-        key: `${p.id}:${t.tenantUid}:${period}-scheduled`,
+        key: `${p.id}:${t.tenantUid}:${row.charge.period}-scheduled`,
         propertyId: p.id,
         propertyName: p.name,
         tenantUid: t.tenantUid,
         name: t.name,
-        placement: t.roomNumber ? `Room ${t.roomNumber} · ${t.bedLabel ?? 'Bed'}` : null,
-        remainingInr: t.rentInr,
-        dueMs: startOfDay(dueMs),
-        period,
+        placement: placementOf(t),
+        remainingInr: row.remainingInr,
+        dueMs: row.charge.dueMs,
+        period: row.charge.period,
       });
     }
   }
@@ -146,21 +187,24 @@ export function collectedThisMonth(list: readonly PropertyData[], nowMs: number)
 }
 
 /**
- * Rent that fell due after the property was registered in HOSTELL but was never recorded as a charge:
- * one overdue row per missed month for each active tenant the owner added. Months before the
- * registration date are not counted, because the owner was not tracking rent in HOSTELL then. The
- * balance is the bed's full rent; recording a payment creates the charge first.
+ * Rent that fell due but was never recorded as a charge: one overdue row per missed month for each
+ * active tenant the owner added, the move-in month included when rent was not collected at move-in.
+ * Months more than a month before the property was registered in HOSTELL are not counted, because the
+ * owner was not tracking rent then. The balance is the bed's full rent; recording a payment creates the
+ * charge first.
  */
 export function missedMonthRows(p: PropertyData, nowMs: number): { tenant: PropertyTenant; row: LedgerRow }[] {
-  const from = p.trackingStartMs ?? null;
-  if (from === null) return [];
+  const tracking = p.trackingStartMs ?? null;
+  if (tracking === null) return [];
+  // Rent is paid in advance, so the month in progress when the property was registered counts too.
+  const from = addMonths(startOfDay(tracking), -1);
   const today = startOfDay(nowMs);
   const out: { tenant: PropertyTenant; row: LedgerRow }[] = [];
   for (const t of p.tenants ?? []) {
-    if (t.status !== 'active' || t.source !== 'added' || t.joinedAtMs === null || t.rentInr === null) continue;
-    for (const dueMs of dueDatesBetween(t.joinedAtMs, startOfDay(from), today - 1)) {
+    if (!isBilled(t)) continue;
+    for (const dueMs of dueDatesBetween(t.joinedAtMs, from, today - 1)) {
       const period = periodOf(dueMs);
-      if ((p.charges ?? []).some((c) => c.tenantUid === t.tenantUid && c.period === period)) continue;
+      if (monthIsRecorded(p, t, period)) continue;
       out.push({
         tenant: t,
         row: {

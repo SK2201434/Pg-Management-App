@@ -30,8 +30,7 @@ import { AlreadyRemindedError } from '@/features/rent/reminderService';
 import { useSendRentReminder } from '@/features/rent/useRentReminders';
 import { latestRow, mailUrl, pickPayableCharge, telUrl, totalOutstanding, whatsAppUrl } from '@/features/tenants/tenantDetailsModel';
 import { EditTenantSheet } from '@/features/tenants/EditTenantSheet';
-import { useRemoveResident, useResidentDetail, useUpdateResident } from '@/features/tenants/useAddResident';
-import { ResidentHasRentRecordsError } from '@/features/tenants/residentService';
+import { useRemoveTenant, useResidentDetail, useUpdateResident } from '@/features/tenants/useAddResident';
 import { useConfirm } from '@/components/confirm-dialog';
 
 type IconName = ComponentProps<typeof MaterialIcons>['name'];
@@ -70,7 +69,7 @@ function Content({ property, tenantId }: { property: PropertyDetail; tenantId: s
   const tenant = tenants.data?.find((t) => t.tenantUid === tenantId) ?? null;
   const resident = useResidentDetail(property.id, tenantId, tenant?.source === 'added');
   const update = useUpdateResident(property.id, tenantId, resident.data?.bedId ?? null);
-  const remove = useRemoveResident(property.id, tenantId);
+  const remove = useRemoveTenant(property.id, { tenantId, source: tenant?.source ?? 'added', accountUid: tenant?.accountUid });
   const { confirm, dialog } = useConfirm();
   // Changing the room or bed is a proposal the tenant must accept (they need an app account to answer).
   const [stayOpen, setStayOpen] = useState(false);
@@ -166,6 +165,21 @@ function Content({ property, tenantId }: { property: PropertyDetail; tenantId: s
   };
 
   const canChange = canChangeStay(tenant) && detail !== null && detail.bedId !== null;
+  // The owner can remove any tenant from the property, with or without an app account.
+  const removeTenant = async () => {
+    const owed = ledger && ledger.length > 0 ? totalOutstanding(ledger) : 0;
+    const ok = await confirm({
+      title: 'Remove this tenant?',
+      message: `${tenant.name} will be removed from ${property.name}${tenant.accountUid ? ' and will no longer see their stay in the app' : ''}${tenant.source === 'added' ? ', and their bed will be free again' : ''}.${owed > 0 ? ` ${formatInr(owed)} of recorded rent is still unpaid; it stays in the rent ledger.` : ' Their rent history stays in the rent ledger.'}`,
+      confirmLabel: 'Remove tenant',
+      destructive: true,
+    });
+    if (!ok) return;
+    remove.mutate(undefined, {
+      onSuccess: goToTenants,
+      onError: () => setBanner('Could not remove the tenant. Check your connection and try again.'),
+    });
+  };
   const stayError = stayActions.propose.isError
     ? 'Could not send the proposal. That bed may have just been taken; pick another and try again.'
     : stayActions.apply.isError
@@ -337,6 +351,7 @@ function Content({ property, tenantId }: { property: PropertyDetail; tenantId: s
             }}
           />
         </View>
+        <AppButton variant="destructive" icon="person-remove" label="Remove tenant" loading={remove.isPending} onPress={removeTenant} />
         {added && hasStay && !canChange ? <Text style={styles.footnote}>Changing the room needs the tenant to have an app account with a verified email, so they can accept the change.</Text> : null}
         {!reminder ? (
           <Text style={styles.footnote}>
@@ -468,31 +483,7 @@ function Content({ property, tenantId }: { property: PropertyDetail; tenantId: s
         onClose={() => setMenu(false)}
         options={[
           { label: 'Refresh', icon: 'refresh', onPress: refresh },
-          // For a tenant entered by hand who has no account (for example, a mistaken entry): frees their bed.
-          ...(tenant.source === 'added' && !tenant.accountUid
-            ? [{
-                label: 'Unassign bed',
-                icon: 'person-remove' as const,
-                onPress: async () => {
-                  const ok = await confirm({
-                    title: 'Unassign this bed?',
-                    message: `${tenant.name} will be removed from ${property.name} and their bed will be free again. Use this for a tenant added by mistake.`,
-                    confirmLabel: 'Unassign bed',
-                    destructive: true,
-                  });
-                  if (!ok) return;
-                  remove.mutate(undefined, {
-                    onSuccess: goToTenants,
-                    onError: (error) =>
-                      setBanner(
-                        error instanceof ResidentHasRentRecordsError
-                          ? 'This tenant has rent records, so their bed can’t be unassigned here. Correct their details instead.'
-                          : 'Could not unassign the bed. Check your connection and try again.',
-                      ),
-                  });
-                },
-              }]
-            : []),
+          { label: 'Remove tenant', icon: 'person-remove', onPress: removeTenant },
           { label: 'All tenants of this property', icon: 'group', onPress: () => router.push({ pathname: '/owner/properties/[propertyId]/tenants', params: { propertyId: property.id } }) },
         ]}
       />

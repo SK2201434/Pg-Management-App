@@ -32,8 +32,6 @@ const openRentLedger = (propertyId: string) =>
   router.push({ pathname: '/owner/properties/[propertyId]/rent-ledger', params: { propertyId } });
 const openTenants = (propertyId: string) =>
   router.push({ pathname: '/owner/properties/[propertyId]/tenants', params: { propertyId } });
-const openRules = (propertyId: string) =>
-  router.push({ pathname: '/owner/properties/[propertyId]/rules', params: { propertyId } });
 const openRoomsBeds = (propertyId: string) =>
   router.push({ pathname: '/owner/properties/[propertyId]/rooms-beds', params: { propertyId } });
 
@@ -175,7 +173,7 @@ export function PropertyDetailsScreen() {
       <SummaryCard property={data} roomsData={rooms.data} />
       <OccupancyCard roomsState={rooms} />
       <PropertyStayRequestsSection propertyId={data.id} />
-      <ManagementSuite onRoomsBeds={() => openRoomsBeds(data.id)} onTenants={() => openTenants(data.id)} onRentLedger={() => openRentLedger(data.id)} onRules={() => openRules(data.id)} onSettings={() => setMenuOpen(true)} />
+      <ManagementSuite onRoomsBeds={() => openRoomsBeds(data.id)} onTenants={() => openTenants(data.id)} onRentLedger={() => openRentLedger(data.id)} onSettings={() => setMenuOpen(true)} />
       <RentOverview propertyId={data.id} onOpen={() => openRentLedger(data.id)} />
       <RoomsPreview roomsState={rooms} onViewAll={() => openRoomsBeds(data.id)} />
       <ReviewsSection propertyId={data.id} reviewerName={null} readOnly />
@@ -253,7 +251,6 @@ function SummaryCard({ property, roomsData }: { property: PropertyDetail; roomsD
         </View>
       </View>
       <PropertyIdRow propertyId={property.id} />
-      <Text style={styles.footnote}>Editing is not available yet.</Text>
     </Card>
   );
 }
@@ -341,7 +338,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ManagementSuite({ onRoomsBeds, onTenants, onRentLedger, onRules, onSettings }: { onRoomsBeds: () => void; onTenants: () => void; onRentLedger: () => void; onRules: () => void; onSettings: () => void }) {
+function ManagementSuite({ onRoomsBeds, onTenants, onRentLedger, onSettings }: { onRoomsBeds: () => void; onTenants: () => void; onRentLedger: () => void; onSettings: () => void }) {
   return (
     <View style={styles.suite}>
       <SectionLabel>Management suite</SectionLabel>
@@ -349,10 +346,7 @@ function ManagementSuite({ onRoomsBeds, onTenants, onRentLedger, onRules, onSett
         <SuiteCard icon="meeting-room" title="Rooms & Beds" onPress={onRoomsBeds} />
         <SuiteCard icon="group" title="Tenants" onPress={onTenants} />
         <SuiteCard icon="receipt-long" title="Rent Ledger" onPress={onRentLedger} />
-        <SuiteCard icon="gavel" title="Rules & Regulations" onPress={onRules} />
         <SuiteCard icon="settings" title="Settings" onPress={onSettings} />
-        {/* Fills the last half of the row so an odd card keeps the same size as the others. */}
-        <View style={styles.suiteSpacer} />
       </View>
     </View>
   );
@@ -563,7 +557,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BrandColors.border,
   },
-  suiteSpacer: { flexGrow: 1, flexBasis: '45%' },
   suiteIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEF3F1' },
   suiteTitle: { fontSize: 14, fontWeight: '700', color: BrandColors.textPrimary },
   soon: { fontSize: 11, color: BrandColors.textSecondary },

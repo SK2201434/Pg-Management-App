@@ -2,6 +2,8 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BrandColors } from '@/constants/theme';
+import { cleanPolicy, policySummary } from '@/features/moveOut/moveOutModel';
+import { cleanRules } from '@/features/properties/houseRulesModel';
 import { Card, formStyles } from '@/features/properties/addProperty/formParts';
 import type { StepProps } from '@/features/properties/addProperty/stepTypes';
 import { amenityLabel } from '@/features/properties/propertySetup';
@@ -49,8 +51,9 @@ function RoomLine({ room, onSetRent }: { room: RoomDraft; onSetRent?: (roomKey: 
         )}
       </View>
       <Text style={styles.roomMeta}>
-        {sharingLabel(room.sharing)} · {room.ac ? 'AC' : 'Non-AC'} · {beds.length} bed
-        {beds.length === 1 ? '' : 's'}
+        {room.sharing < 1
+          ? 'Sharing type not chosen'
+          : `${sharingLabel(room.sharing)} · ${room.ac ? 'AC' : 'Non-AC'} · ${beds.length} bed${beds.length === 1 ? '' : 's'}`}
       </Text>
       <View style={styles.bedRow}>
         {beds.map((label, i) => (
@@ -103,6 +106,7 @@ export function ReviewStep({ form, update, onSetRent }: ReviewStepProps) {
   const place = [form.location.trim(), form.city.trim(), form.state.trim(), form.postalCode.trim()].filter(Boolean).join(', ');
   const amenities = form.amenities.flatMap((k) => amenityLabel(k) ?? []);
   const contact = [form.contactName.trim(), form.contactPhone.trim()].filter(Boolean).join(' · ');
+  const rules = cleanRules(form.houseRules);
   return (
     <View style={{ gap: 16 }}>
       <Text style={formStyles.sectionTitle}>Review</Text>
@@ -144,6 +148,15 @@ export function ReviewStep({ form, update, onSetRent }: ReviewStepProps) {
             </View>
           </View>
         ) : null}
+      </Card>
+      <Card title="Rules & regulations">
+        <Row label="Rules" value={rules.length === 0 ? 'None added' : `${rules.length} added`} />
+        {rules.map((rule, i) => (
+          <Text key={i} style={formStyles.note}>
+            {i + 1}. {rule}
+          </Text>
+        ))}
+        <Row label="Move-out" value={policySummary(cleanPolicy(form.moveOutPolicy))} />
       </Card>
       <Card title="Rooms and beds">
         <Row label="Rooms" value={s.rooms === 0 ? 'Not configured yet' : String(s.rooms)} />

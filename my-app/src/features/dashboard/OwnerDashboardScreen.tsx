@@ -51,7 +51,10 @@ export function OwnerDashboardScreen() {
 
   const data = useOwnerDashboard(selectedPropertyId);
   // Tenants who disowned the phone number the owner entered, for the selected property or all of them.
-  const verifyTenants = declinedMatches(usePhoneMatches().matches).filter((m) => selectedPropertyId === null || m.propertyId === selectedPropertyId);
+  const phoneMatches = usePhoneMatches().matches.filter((m) => selectedPropertyId === null || m.propertyId === selectedPropertyId);
+  const verifyTenants = declinedMatches(phoneMatches);
+  // Tenants who registered with a resident's number and wait for the owner to confirm them.
+  const confirmTenants = phoneMatches.filter((m) => !m.declined);
   const selected = propertyList.find((p) => p.id === selectedPropertyId);
   const scopeLabel = propertyList.length === 0 ? null : selected ? selected.name : propertyList.length > 1 ? `All Properties (${propertyList.length})` : propertyList[0].name;
   const monthLabel = new Date(now).toLocaleDateString('en-IN', { month: 'short' });
@@ -108,6 +111,8 @@ export function OwnerDashboardScreen() {
         onRemind={setRemindRow}
         stayRequests={pendingStay}
         onOpenStayRequests={() => router.push('/owner/stay-requests')}
+        confirmTenants={confirmTenants}
+        onOpenConfirm={() => router.push('/owner/stay-requests')}
         verifyTenants={verifyTenants}
         onOpenVerify={(m) => router.push({ pathname: '/owner/tenants/[tenantId]', params: { tenantId: m.residentId, propertyId: m.propertyId } })}
         onRecord={(row: AttentionRow) => void startRecord(row)}

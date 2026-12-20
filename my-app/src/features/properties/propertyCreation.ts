@@ -2,6 +2,7 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
   GeoPoint,
   serverTimestamp,
   updateDoc,
@@ -19,6 +20,8 @@ import {
   type StoredPhoto,
 } from '@/features/properties/photoUpload';
 import { addLocationLocks, assertLocationFree, DuplicateLocationError } from '@/features/properties/propertyLocationService';
+import { cleanPolicy } from '@/features/moveOut/moveOutModel';
+import { cleanRules } from '@/features/properties/houseRulesModel';
 import { completeInviteReferral } from '@/features/referral/referralService';
 import { PropertyRequestError } from '@/features/properties/propertyService';
 import {
@@ -138,6 +141,9 @@ export class PropertySaveSession {
           ownerUid: this.ownerUid,
           ...propertyFields(form),
           amenities: form.amenities,
+          // Rules and move-out options are set only here, at creation (the update rule no longer accepts them).
+          houseRules: cleanRules(form.houseRules),
+          moveOutPolicy: cleanPolicy(form.moveOutPolicy),
           ...(form.geo ? { geo: new GeoPoint(form.geo.latitude, form.geo.longitude) } : {}),
           setupStatus: needsFinalize ? 'draft' : 'ready',
           createdAt: serverTimestamp(),
@@ -158,6 +164,14 @@ export class PropertySaveSession {
         // an existing document is then denied, which is not a reason to stop.
         const code = (error as { code?: string } | null)?.code;
         if (!(this.createAttempts > 1 && code === 'permission-denied')) throw error;
+        // Do not just assume it was applied: the owner can read the property only if it exists (reading
+        // a missing document is denied by the rules), so a failed read means the create really was
+        // refused. Report that, instead of moving on and failing later on the rooms.
+        try {
+          await traced('confirm property exists', () => withTimeout(getDoc(propertyRef)), { propertyId: this.propertyId });
+        } catch {
+          throw error;
+        }
       }
       this.created = true;
       if (!needsFinalize) {
