@@ -78,3 +78,6 @@ node_modules/
 
 # Use Expo prebuild on EAS instead of stale local native project
 /my-app/android/
+
+# Old archived copy of the project
+/my-app/eas-archive/

@@ -29,6 +29,11 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
+              <Link href="/delete-account" className={styles.footerLink}>
+                Delete account
+              </Link>
+            </li>
+            <li>
               {downloadUrl ? (
                 <a href={downloadUrl} className={styles.footerLink} target="_blank" rel="noopener noreferrer">
                   Download the app<span className={styles.srOnly}> (opens in a new tab)</span>

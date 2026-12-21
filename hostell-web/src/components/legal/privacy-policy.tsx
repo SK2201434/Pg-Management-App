@@ -102,7 +102,7 @@ export function PrivacyPolicy() {
           <li>You can view and update your name and phone number in the app’s profile section.</li>
           <li>You can deny or withdraw location, camera and photo permissions in your device settings. The app still works without them, but you will need to type addresses and cannot add photos.</li>
           <li>
-            You can delete or restore your account in the app. You can also ask us to access, correct or permanently erase your information by emailing{" "}
+            You can delete or restore your account in the app (see <a className={styles.link} href="/delete-account">how to delete your account</a>). You can also ask us to access, correct or permanently erase your information by emailing{" "}
             <a className={styles.link} href={`mailto:${PRIVACY_CONTACT_EMAIL}`}>
               {PRIVACY_CONTACT_EMAIL}
             </a>
