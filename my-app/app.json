@@ -30,8 +30,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#F3FBF7",
-          "image": "./assets/images/assets/Hostell_Logo.png",
-          "imageWidth": 200
+          "image": "./assets/images/hostell-splash.png",
+          "imageWidth": 320
         }
       ],
       "expo-secure-store",

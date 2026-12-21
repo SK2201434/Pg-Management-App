@@ -15,6 +15,6 @@ export function HostellLogo() {
 }
 
 const styles = StyleSheet.create({
-  frame: { width: 160, height: 40, overflow: 'hidden' },
-  image: { width: 168, height: 168, marginLeft: -4, marginTop: -61 },
+  frame: { width: 160, height: 44, overflow: 'hidden' },
+  image: { width: 160, height: 160, marginTop: -56 },
 });
