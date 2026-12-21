@@ -1,9 +1,9 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { APP_NAME, APP_TAGLINE } from '@/constants/brand';
+import { APP_NAME, APP_TAGLINE, PRIVACY_POLICY_URL } from '@/constants/brand';
 import { BrandColors } from '@/constants/theme';
 import { HostellLogo } from '@/features/auth/HostellLogo';
 
@@ -68,7 +68,13 @@ export function AboutScreen() {
       <View style={styles.footer}>
         <Text style={styles.tagline}>{APP_TAGLINE}</Text>
         {version ? <Text style={styles.meta}>Version {version}</Text> : null}
-        <Text style={styles.meta}>Terms and privacy documents have not been published yet.</Text>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Privacy Policy, opens in your browser"
+          onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}
+          hitSlop={8}>
+          <Text style={styles.link}>Privacy Policy</Text>
+        </Pressable>
       </View>
     </ScrollView>
   );
@@ -96,5 +102,6 @@ const styles = StyleSheet.create({
   welcome: { fontSize: 15, fontWeight: '700', color: BrandColors.accent },
   footer: { alignItems: 'center', gap: 4, paddingTop: 8 },
   tagline: { fontSize: 12, fontWeight: '600', letterSpacing: 2, textTransform: 'uppercase', color: BrandColors.textSecondary },
+  link: { fontSize: 13, fontWeight: '700', textDecorationLine: 'underline', color: BrandColors.accent },
   meta: { fontSize: 12, textAlign: 'center', color: BrandColors.textSecondary },
 });

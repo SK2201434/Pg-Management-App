@@ -6,6 +6,9 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { AccountRoles } from '@/constants/account';
+import { DeletedAccountScreen } from '@/features/accountDeletion/DeletedAccountScreen';
+import { selectOwner } from '@/features/auth/ownerAuthSelectors';
+import { useAppSelector } from '@/store/hooks';
 import { BrandedLoading } from '@/features/auth/BrandedLoading';
 import { PhoneRequiredScreen } from '@/features/auth/PhoneRequiredScreen';
 import { ensureTenantPhoneLookup } from '@/features/auth/tenantPhoneLookup';
@@ -19,6 +22,7 @@ const MESSAGES = {
   missing: 'Your account has not been set up yet. Please contact support.',
   invalid: 'Your account profile is incomplete. Please contact support.',
   disabled: 'Your account has been disabled. Please contact support.',
+  deleted: 'This account was deleted. Sign out and sign in again to restore it.',
 } as const;
 
 function getLoadErrorMessage(error: unknown): string {
@@ -45,6 +49,7 @@ function getLoadErrorMessage(error: unknown): string {
 // Firestore profile. Render it inside OwnerAuthGate, so a user is always signed in here.
 export function ProfileGate({ children }: { children: ReactNode }) {
   const { data, error, isPending, isError, refetch, isRefetching } = useUserProfile();
+  const uid = useAppSelector(selectOwner)?.uid;
 
   if (isPending) {
     return <BrandedLoading />;
@@ -64,6 +69,11 @@ export function ProfileGate({ children }: { children: ReactNode }) {
         {children}
       </>
     );
+  }
+
+  // A deleted account: restore it, or look at its history. Nothing else of the app is reachable.
+  if (data?.state === 'deleted' && uid) {
+    return <DeletedAccountScreen uid={uid} role={data.role} deletedMs={data.deletedMs} onRestored={() => refetch()} />;
   }
 
   // Verified but no profile yet: create it from the registration intent (see ProfileSetupScreen).

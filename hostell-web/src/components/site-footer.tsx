@@ -24,6 +24,11 @@ export function SiteFooter() {
               </li>
             ))}
             <li>
+              <Link href="/privacy" className={styles.footerLink}>
+                Privacy Policy
+              </Link>
+            </li>
+            <li>
               {downloadUrl ? (
                 <a href={downloadUrl} className={styles.footerLink} target="_blank" rel="noopener noreferrer">
                   Download the app<span className={styles.srOnly}> (opens in a new tab)</span>

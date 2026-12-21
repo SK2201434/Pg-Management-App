@@ -27,6 +27,8 @@ export const isGender = (value: unknown): value is Gender => value === 'male' ||
 export const AccountStatuses = {
   Active: 'active',
   Disabled: 'disabled',
+  /** Soft-deleted by the user: kept so it can be restored and its history shown. Cannot use the app. */
+  Deleted: 'deleted',
 } as const;
 
 export type AccountStatus = (typeof AccountStatuses)[keyof typeof AccountStatuses];

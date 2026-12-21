@@ -1210,3 +1210,82 @@ describe('a tenant saying the number is not theirs', () => {
     await assertFails(link());
   });
 });
+
+describe('account deletion (soft delete and restore)', () => {
+  const del = () => ({ status: 'deleted', deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  const restore = () => ({ status: 'active', deletedAt: firebase.firestore.FieldValue.delete(), restoredAt: serverTimestamp(), updatedAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    await seedOwnerWithProperty('owner1', 'p1');
+    await seed(async (db) => {
+      await setDoc(doc(db, 'users', 't1'), { ...profile('t1', 'tenant'), createdAt: Timestamp.now(), updatedAt: Timestamp.now() });
+      await setDoc(doc(db, 'properties', 'p1', 'members', 't1'), { tenantUid: 't1', propertyId: 'p1', ownerUid: 'owner1', displayName: 't1', status: 'active', joinedAt: Timestamp.now() });
+      await setDoc(doc(db, 'properties', 'p1', 'residents', 'r1'), { ownerUid: 'owner1', propertyId: 'p1', name: 'Asha', status: 'active', createdAt: Timestamp.now() });
+    });
+  });
+
+  it('lets a user soft-delete only their own account, and nothing else changes with it', async () => {
+    await assertSucceeds(updateDoc(doc(ctx('t1'), 'users', 't1'), del()));
+    await assertFails(updateDoc(doc(ctx('owner1'), 'users', 't1'), del()));
+    await assertFails(updateDoc(doc(ctx('owner1'), 'users', 'owner1'), { ...del(), role: 'tenant' }));
+    await assertFails(updateDoc(doc(ctx('owner1'), 'users', 'owner1'), { status: 'disabled', updatedAt: serverTimestamp() }));
+  });
+
+  it('refuses a deletion without the server timestamp', async () => {
+    await assertFails(updateDoc(doc(ctx('t1'), 'users', 't1'), { status: 'deleted', deletedAt: Timestamp.now(), updatedAt: serverTimestamp() }));
+  });
+
+  it('lets an owner switch off their properties while still active, marking them as deleted with the account', async () => {
+    const db = ctx('owner1');
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'properties', 'p1'), { status: 'inactive', accountDeleted: true, updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'users', 'owner1'), del());
+    await assertSucceeds(batch.commit());
+  });
+
+  it('lets a deleted account restore itself, and only from deleted', async () => {
+    await assertFails(updateDoc(doc(ctx('t1'), 'users', 't1'), restore()));
+    await seed((db) => updateDoc(doc(db, 'users', 't1'), { status: 'deleted', deletedAt: Timestamp.now() }));
+    await assertFails(updateDoc(doc(ctx('t2'), 'users', 't1'), restore()));
+    await assertSucceeds(updateDoc(doc(ctx('t1'), 'users', 't1'), restore()));
+  });
+
+  it('does not let a platform-disabled account restore itself', async () => {
+    await seed((db) => updateDoc(doc(db, 'users', 't1'), { status: 'disabled' }));
+    await assertFails(updateDoc(doc(ctx('t1'), 'users', 't1'), restore()));
+  });
+
+  it('lets a restored owner switch the properties back on', async () => {
+    await seed(async (db) => {
+      await updateDoc(doc(db, 'users', 'owner1'), { status: 'deleted', deletedAt: Timestamp.now() });
+      await updateDoc(doc(db, 'properties', 'p1'), { status: 'inactive', accountDeleted: true });
+    });
+    await assertFails(updateDoc(doc(ctx('owner1'), 'properties', 'p1'), { status: 'active', accountDeleted: false, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(ctx('owner1'), 'users', 'owner1'), restore()));
+    await assertSucceeds(updateDoc(doc(ctx('owner1'), 'properties', 'p1'), { status: 'active', accountDeleted: false, updatedAt: serverTimestamp() }));
+  });
+
+  describe('while deleted', () => {
+    beforeEach(() =>
+      seed(async (db) => {
+        await updateDoc(doc(db, 'users', 'owner1'), { status: 'deleted', deletedAt: Timestamp.now() });
+        await updateDoc(doc(db, 'users', 't1'), { status: 'deleted', deletedAt: Timestamp.now() });
+      }),
+    );
+
+    it('keeps history readable for the owner and tenant concerned, and for nobody else', async () => {
+      const ownerProps = ctx('owner1').collection('properties').where('ownerUid', '==', 'owner1').get();
+      expect((await assertSucceeds(ownerProps)).size).toBe(1);
+      await assertSucceeds(ctx('owner1').collection('properties').doc('p1').collection('residents').where('ownerUid', '==', 'owner1').get());
+      await assertSucceeds(ctx('t1').collectionGroup('members').where('tenantUid', '==', 't1').get());
+      await assertSucceeds(getDoc(doc(ctx('t1'), 'properties', 'p1')));
+      await assertFails(getDoc(doc(ctx('t2'), 'properties', 'p1')));
+    });
+
+    it('allows no changes to data', async () => {
+      await assertFails(updateDoc(doc(ctx('owner1'), 'properties', 'p1'), { name: 'Renamed', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ctx('owner1'), 'properties', 'p1'), { status: 'active', accountDeleted: false, updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ctx('owner1'), 'users', 'owner1'), { displayName: 'New', updatedAt: serverTimestamp() }));
+    });
+  });
+});

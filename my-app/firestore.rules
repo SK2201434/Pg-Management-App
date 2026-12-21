@@ -44,6 +44,14 @@ service cloud.firestore {
         && get(userPath(request.auth.uid)).data.status == 'active';
     }
 
+    // A profile the user deleted (soft delete). It is kept so the account can be restored and the
+    // history shown read-only. It never counts as active: every write rule above needs hasActiveProfile().
+    function hasDeletedProfile() {
+      return verified()
+        && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.status == 'deleted';
+    }
+
     function isActiveOwner() {
       return hasActiveProfile() && get(userPath(request.auth.uid)).data.role == 'owner';
     }
@@ -109,6 +117,31 @@ service cloud.firestore {
         && getAfter(referral).data.status == 'completed';
     }
 
+    // Soft delete: the account owner marks their own profile `deleted`. Nothing else changes.
+    function accountDeletion(uid) {
+      let d = request.resource.data;
+      return verified()
+        && request.auth.uid == uid
+        && resource.data.status == 'active'
+        && d.diff(resource.data).affectedKeys().hasOnly(['status', 'deletedAt', 'updatedAt'])
+        && d.status == 'deleted'
+        && d.deletedAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    // Restore: only from `deleted` back to `active` (a platform-`disabled` account cannot restore itself).
+    function accountRestore(uid) {
+      let d = request.resource.data;
+      return verified()
+        && request.auth.uid == uid
+        && resource.data.status == 'deleted'
+        && d.diff(resource.data).affectedKeys().hasOnly(['status', 'deletedAt', 'restoredAt', 'updatedAt'])
+        && d.status == 'active'
+        && !('deletedAt' in d)
+        && d.restoredAt == request.time
+        && d.updatedAt == request.time;
+    }
+
     match /users/{uid} {
       // Which derived notifications the owner has read. Each mark is { readAt } at an id of the
       // owner's choosing, written only to their own path; it cannot be changed or removed.
@@ -145,7 +178,9 @@ service cloud.firestore {
         && isShortString(request.resource.data.displayName, 100)
         && request.resource.data.phone is string && request.resource.data.phone.matches('^[0-9]{10}$')
         && request.resource.data.updatedAt == request.time)
-        || referralCreditOk(uid);
+        || referralCreditOk(uid)
+        || accountDeletion(uid)
+        || accountRestore(uid);
 
       allow delete: if false;
     }
@@ -842,6 +877,11 @@ service cloud.firestore {
       // Discovery: any active user lists finished properties. A query must filter on
       // `setupStatus == 'ready'` for the rules to accept it; switched-off ones are hidden in the app.
       allow list: if hasActiveProfile() && resource.data.setupStatus == 'ready';
+      // A deleted account can still read, never change, its own history: its properties, and the
+      // properties it was a member of.
+      allow get: if hasDeletedProfile()
+        && (resource.data.ownerUid == request.auth.uid || exists(memberPath(pid, request.auth.uid)));
+      allow list: if hasDeletedProfile() && resource.data.ownerUid == request.auth.uid;
 
       // A property is created `draft` when rooms/beds/photos follow in later writes and flipped to
       // `ready` once they are in place (see propertyCreation.ts). Legacy documents have no
@@ -870,7 +910,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['name', 'propertyType', 'location', 'description', 'contactName', 'contactPhone', 'city',
                        'state', 'postalCode', 'geo', 'amenities', 'photos', 'roomPhotos', 'setupStatus', 'status',
-                       'updatedAt'])
+                       'accountDeleted', 'updatedAt'])
+        && (!('accountDeleted' in request.resource.data) || request.resource.data.accountDeleted is bool)
         && isShortString(request.resource.data.name, 120)
         && validPropertyExtras(request.resource.data)
         && (!('setupStatus' in request.resource.data.diff(resource.data).affectedKeys())
@@ -970,6 +1011,8 @@ service cloud.firestore {
 
       match /residents/{residentId} {
         allow get, list: if hasActiveProfile() && resource.data.ownerUid == request.auth.uid;
+        // Read-only history for an owner who deleted their account.
+        allow get, list: if hasDeletedProfile() && resource.data.ownerUid == request.auth.uid;
         // A tenant reads only the resident record linked to their own account (My Stay shows their
         // bed). Kept as its own rule with a plain field comparison, so a list query filtered on
         // `tenantUid == their uid` is provably allowed.
@@ -1013,6 +1056,8 @@ service cloud.firestore {
       match /members/{tenantUid} {
         allow get: if hasActiveProfile()
           && (request.auth.uid == tenantUid || resource.data.ownerUid == request.auth.uid);
+        // A tenant who deleted their account can still read their own memberships (stay history).
+        allow get: if hasDeletedProfile() && request.auth.uid == tenantUid;
         allow list: if hasActiveProfile() && resource.data.ownerUid == request.auth.uid;
 
         allow create: if (verified()
@@ -1134,6 +1179,7 @@ service cloud.firestore {
     // match, where no stay request exists). It only ever returns memberships where they are the tenant.
     match /{path=**}/members/{memberId} {
       allow list: if hasActiveProfile() && resource.data.tenantUid == request.auth.uid;
+      allow list: if hasDeletedProfile() && resource.data.tenantUid == request.auth.uid;
     }
 
     // ---------- tenantPhones/{phone}/accounts/{uid}: who registered with a phone number ----------

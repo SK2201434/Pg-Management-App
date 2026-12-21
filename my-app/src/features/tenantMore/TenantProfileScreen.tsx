@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -68,6 +68,7 @@ export function TenantProfileScreen() {
       </View>
 
       <AppButton label="Edit profile" icon="edit" onPress={() => { save.reset(); setEditing(true); }} />
+      <AppButton variant="secondary" label="Data & privacy" icon="privacy-tip" onPress={() => router.push('/tenant/data-privacy' as Href)} />
 
       {editing ? (
         <EditProfileSheet

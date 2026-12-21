@@ -1,5 +1,5 @@
 import * as FirebaseAuth from 'firebase/auth';
-import { GoogleAuthProvider, signInWithCredential, type Auth } from 'firebase/auth';
+import { GoogleAuthProvider, reauthenticateWithCredential, signInWithCredential, type Auth } from 'firebase/auth';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Platform } from 'react-native';
 
@@ -82,6 +82,46 @@ async function signInOnNative(): Promise<GoogleSignInResult> {
         throw errorWithCode(GOOGLE_SIGN_IN_PLAY_SERVICES_ERROR);
       }
     }
+    throw error;
+  }
+}
+
+// Browser build only, like signInWithPopup above.
+const reauthenticateWithPopup = (FirebaseAuth as unknown as {
+  reauthenticateWithPopup: (user: FirebaseAuth.User, provider: FirebaseAuth.AuthProvider) => Promise<unknown>;
+}).reauthenticateWithPopup;
+
+/**
+ * Asks the signed-in user to pick their Google account again, to prove it is them before a sensitive
+ * action. Unlike signing in, it must end on the account that is already signed in (Firebase rejects another).
+ */
+export async function reauthenticateWithGoogle(): Promise<GoogleSignInResult> {
+  const user = getFirebaseAuth().currentUser;
+  if (!user) throw errorWithCode('auth/no-current-user');
+  if (Platform.OS === 'web') {
+    try {
+      await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      return { status: 'signed-in' };
+    } catch (error) {
+      const code = getErrorCode(error);
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return { status: 'cancelled' };
+      throw error;
+    }
+  }
+  if (IS_EXPO_GO) throw errorWithCode(GOOGLE_SIGN_IN_EXPO_GO_ERROR);
+  if (!WEB_CLIENT_ID) throw errorWithCode(GOOGLE_SIGN_IN_CONFIG_ERROR);
+  const { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } = await import('@react-native-google-signin/google-signin');
+  try {
+    GoogleSignin.configure({ webClientId: WEB_CLIENT_ID });
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const response = await GoogleSignin.signIn();
+    if (!isSuccessResponse(response)) return { status: 'cancelled' };
+    const idToken = response.data.idToken;
+    if (!idToken) throw errorWithCode(GOOGLE_SIGN_IN_NO_TOKEN_ERROR);
+    await reauthenticateWithCredential(user, GoogleAuthProvider.credential(idToken));
+    return { status: 'signed-in' };
+  } catch (error) {
+    if (isErrorWithCode(error) && error.code === statusCodes.SIGN_IN_CANCELLED) return { status: 'cancelled' };
     throw error;
   }
 }

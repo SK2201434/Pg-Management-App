@@ -19,6 +19,7 @@ export type VerifiedProfile = Pick<UserProfile, 'uid' | 'role' | 'status'> & {
  */
 export type UserProfileResult =
   | { state: 'ready'; profile: VerifiedProfile }
+  | { state: 'deleted'; role: AccountRole; deletedMs: number | null }
   | { state: 'missing' | 'invalid' | 'disabled' };
 
 const isAccountRole = (value: unknown): value is AccountRole =>
@@ -108,10 +109,14 @@ export async function fetchUserProfile(uid: string): Promise<UserProfileResult> 
   }
   if (!snapshot.exists()) return { state: 'missing' };
 
-  const { role, status, displayName, phone } = snapshot.data() as Partial<
-    Record<'role' | 'status' | 'displayName' | 'phone', unknown>
+  const { role, status, displayName, phone, deletedAt } = snapshot.data() as Partial<
+    Record<'role' | 'status' | 'displayName' | 'phone' | 'deletedAt', unknown>
   >;
   if (!isAccountRole(role)) return { state: 'invalid' };
+  if (status === AccountStatuses.Deleted) {
+    const at = deletedAt as { toMillis?: () => number } | undefined;
+    return { state: 'deleted', role, deletedMs: typeof at?.toMillis === 'function' ? at.toMillis() : null };
+  }
   if (status === AccountStatuses.Disabled) return { state: 'disabled' };
   if (status !== AccountStatuses.Active) return { state: 'invalid' };
 

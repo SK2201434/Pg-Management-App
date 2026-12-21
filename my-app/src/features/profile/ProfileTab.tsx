@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -151,9 +151,10 @@ export function ProfileTab() {
       </Section>
 
       <Section title="Account & security">
-        <Row icon="lock-reset" label="Password & Security" value="Send a password reset link to your email" onPress={changePassword} last={!SHOW_ACCOUNT_SETTINGS} />
+        <Row icon="lock-reset" label="Password & Security" value="Send a password reset link to your email" onPress={changePassword} />
         {/* Hidden until Account Settings has a destination; set SHOW_ACCOUNT_SETTINGS to true to show it. */}
-        {SHOW_ACCOUNT_SETTINGS ? <Row icon="tune" label="Account Settings" value="Not available yet" disabled last /> : null}
+        {SHOW_ACCOUNT_SETTINGS ? <Row icon="tune" label="Account Settings" value="Not available yet" disabled /> : null}
+        <Row icon="privacy-tip" label="Data & privacy" value="Privacy policy and your account data" onPress={() => router.push('/owner/data-privacy' as Href)} last />
       </Section>
 
       <AppButton variant="secondary" icon="logout" label={signingOut ? 'Logging out…' : 'Log out'} disabled={signingOut} onPress={logOut} />
