@@ -62,8 +62,9 @@ node_modules/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables file
-.env
+# NOTE: do NOT ignore my-app/.env here. It holds the EXPO_PUBLIC_* values (Firebase, Google,
+# Cloudinary, API URL) that get baked into the cloud build. When .easignore exists, EAS uses it
+# instead of .gitignore, so ignoring .env makes production builds fail with auth/invalid-api-key.
 
 # dataconnect generated files
 .dataconnect
