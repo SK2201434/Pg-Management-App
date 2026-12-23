@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "620482060549-0mh0ntogviu41olq8680qegv2ndl43p6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.hostel.in",
+            "certificate_hash": "0aaf14f0ba80e0ef59907b671d95b73c02ecdec3"
+          }
+        },
+        {
           "client_id": "620482060549-j6d1a5n6cqogk3b41vn2equnqeteie5v.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
