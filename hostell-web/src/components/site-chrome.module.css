@@ -237,12 +237,20 @@
   gap: var(--space-2) var(--space-6);
 }
 
-/* Phones: keep the three footer links on one row. */
+/* Phones: smaller links that wrap onto a second row when they do not fit, instead of overflowing. */
 @media (max-width: 767px) {
+  .footerInner > nav {
+    max-width: 100%;
+  }
+
   .footerLinks {
-    flex-wrap: nowrap;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
     font-size: 0.8125rem;
+  }
+
+  /* Each link stays on one line; whole links wrap, not their words. */
+  .footerLinks li {
     white-space: nowrap;
   }
 }
