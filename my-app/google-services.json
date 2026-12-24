@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "620482060549-dkg1lsohdoo99gd08m1m0c194uu12mpg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.hostel.in",
+            "certificate_hash": "7fd33f8db6e12f33d547f0164efc45d6c8527367"
+          }
+        },
+        {
           "client_id": "620482060549-j6d1a5n6cqogk3b41vn2equnqeteie5v.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
